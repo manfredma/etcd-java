@@ -22,10 +22,10 @@ class WalRecord {
         return r;
     }
 
-    EntryType getType() { return type; }
-    void setType(EntryType type) { this.type = type; }
-    LogEntry getEntry() { return entry; }
-    void setEntry(LogEntry entry) { this.entry = entry; }
-    HardState getState() { return state; }
-    void setState(HardState state) { this.state = state; }
+    public EntryType getType() { return type; }
+    public void setType(EntryType type) { this.type = type; }
+    public LogEntry getEntry() { return entry; }
+    public void setEntry(LogEntry entry) { this.entry = entry; }
+    public HardState getState() { return state; }
+    public void setState(HardState state) { this.state = state; }
 }
