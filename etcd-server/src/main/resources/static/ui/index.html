@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<title>etcd-java Dashboard</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: monospace; background: #1a1a2e; color: #e0e0e0; }
+  .header { background: #16213e; padding: 12px 20px; border-bottom: 1px solid #0f3460;
+            display: flex; align-items: center; justify-content: space-between; }
+  .header h1 { color: #e94560; font-size: 18px; }
+  .cluster-status { font-size: 12px; color: #4ecca3; }
+  .layout { display: flex; height: calc(100vh - 48px); }
+  .nav { width: 180px; background: #16213e; border-right: 1px solid #0f3460; padding: 10px 0; }
+  .nav button { display: block; width: 100%; text-align: left; padding: 10px 20px;
+                background: none; border: none; color: #e0e0e0; cursor: pointer; font-size: 14px; }
+  .nav button:hover, .nav button.active { background: #0f3460; color: #4ecca3; }
+  .main { flex: 1; padding: 20px; overflow-y: auto; }
+  .panel { display: none; }
+  .panel.active { display: block; }
+  input, textarea { background: #16213e; border: 1px solid #0f3460; color: #e0e0e0;
+                    padding: 6px 10px; border-radius: 3px; font-family: monospace; }
+  button.btn { background: #e94560; border: none; color: white; padding: 6px 14px;
+               border-radius: 3px; cursor: pointer; font-size: 13px; }
+  button.btn:hover { background: #c73652; }
+  table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 13px; }
+  th { background: #0f3460; padding: 8px; text-align: left; color: #4ecca3; }
+  td { padding: 7px 8px; border-bottom: 1px solid #0f3460; word-break: break-all; }
+  .row { display: flex; gap: 10px; align-items: center; margin-bottom: 10px; flex-wrap: wrap; }
+  .tag { padding: 2px 8px; border-radius: 3px; font-size: 12px; }
+  .tag-leader { background: #e94560; }
+  .tag-follower { background: #0f3460; }
+  #watch-log { background: #16213e; padding: 10px; border-radius: 4px;
+               min-height: 100px; max-height: 300px; overflow-y: auto; font-size: 12px; }
+  .event-item { padding: 4px 0; border-bottom: 1px solid #0f3460; color: #4ecca3; }
+</style>
+</head>
+<body>
+<div class="header">
+  <h1>etcd-java Dashboard</h1>
+  <div class="cluster-status" id="cluster-status">连接中...</div>
+</div>
+<div class="layout">
+  <nav class="nav">
+    <button class="active" onclick="showPanel('kv')">KV 浏览</button>
+    <button onclick="showPanel('watch')">Watch</button>
+    <button onclick="showPanel('lease')">Lease</button>
+    <button onclick="showPanel('cluster')">集群状态</button>
+  </nav>
+  <main class="main">
+    <!-- KV 面板 -->
+    <div id="panel-kv" class="panel active">
+      <h2 style="margin-bottom:12px;color:#4ecca3">KV 操作</h2>
+      <div class="row">
+        <input id="kv-key" placeholder="Key" style="width:200px">
+        <input id="kv-value" placeholder="Value" style="width:200px">
+        <button class="btn" onclick="kvPut()">写入</button>
+        <button class="btn" onclick="kvGet()">查询</button>
+        <button class="btn" style="background:#555" onclick="kvDelete()">删除</button>
+      </div>
+      <div class="row">
+        <input id="kv-prefix" placeholder="前缀查询（如 /foo/）" style="width:250px">
+        <button class="btn" onclick="kvPrefix()">前缀查询</button>
+      </div>
+      <table><thead><tr><th>Key</th><th>Value</th><th>Revision</th><th>Lease</th></tr></thead>
+        <tbody id="kv-result"></tbody></table>
+    </div>
+    <!-- Watch 面板 -->
+    <div id="panel-watch" class="panel">
+      <h2 style="margin-bottom:12px;color:#4ecca3">Watch 监听</h2>
+      <div class="row">
+        <input id="watch-key" placeholder="监听 Key（如 /foo）" style="width:220px">
+        <label><input type="checkbox" id="watch-prefix"> 前缀</label>
+        <button class="btn" onclick="startWatch()">开始监听</button>
+        <button class="btn" style="background:#555" onclick="stopWatch()">停止</button>
+      </div>
+      <div id="watch-log"></div>
+    </div>
+    <!-- Lease 面板 -->
+    <div id="panel-lease" class="panel">
+      <h2 style="margin-bottom:12px;color:#4ecca3">Lease 管理</h2>
+      <div class="row">
+        <input id="lease-ttl" type="number" placeholder="TTL（秒）" style="width:120px" value="30">
+        <button class="btn" onclick="leaseGrant()">创建 Lease</button>
+      </div>
+      <div class="row">
+        <input id="lease-id" placeholder="Lease ID" style="width:220px">
+        <button class="btn" onclick="leaseKeepAlive()">续约</button>
+        <button class="btn" style="background:#555" onclick="leaseRevoke()">撤销</button>
+        <button class="btn" style="background:#0f3460" onclick="leaseTTL()">查询 TTL</button>
+      </div>
+      <div id="lease-result" style="margin-top:10px;font-size:13px"></div>
+    </div>
+    <!-- 集群状态面板 -->
+    <div id="panel-cluster" class="panel">
+      <h2 style="margin-bottom:12px;color:#4ecca3">集群状态</h2>
+      <table><thead><tr><th>节点 ID</th><th>地址</th><th>角色</th><th>Term</th><th>CommitIndex</th></tr></thead>
+        <tbody id="cluster-result"></tbody></table>
+    </div>
+  </main>
+</div>
+<script src="app.js"></script>
+</body>
+</html>
