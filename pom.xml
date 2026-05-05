@@ -13,6 +13,7 @@
     <modules>
         <module>etcd-storage</module>
         <module>etcd-raft</module>
+        <module>etcd-kvstore</module>
     </modules>
 
     <properties>
