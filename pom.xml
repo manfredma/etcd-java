@@ -12,6 +12,7 @@
 
     <modules>
         <module>etcd-storage</module>
+        <module>etcd-raft</module>
     </modules>
 
     <properties>
@@ -35,6 +36,11 @@
                 <artifactId>junit</artifactId>
                 <version>${junit.version}</version>
                 <scope>test</scope>
+            </dependency>
+            <dependency>
+                <groupId>com.squareup.okhttp3</groupId>
+                <artifactId>okhttp</artifactId>
+                <version>3.14.9</version>
             </dependency>
         </dependencies>
     </dependencyManagement>
