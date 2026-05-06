@@ -72,8 +72,25 @@ public class LeaseController {
     }
 
     @PostMapping("/keepalive")
-    public ResponseEntity<ApiResponse> keepAlive(@RequestBody LeaseKeepAliveRequest req) {
-        kvStore.getLeaseManager().keepAlive(req.getLeaseId());
+    public ResponseEntity<ApiResponse> keepAlive(@RequestBody LeaseKeepAliveRequest req) throws Exception {
+        KVCommand cmd = KVCommand.leaseKeepAlive(req.getLeaseId());
+        try {
+            raftNode.propose(mapper.writeValueAsBytes(cmd)).get(5, TimeUnit.SECONDS);
+        } catch (ExecutionException e) {
+            Throwable cause = e.getCause();
+            if (cause instanceof RaftException) {
+                return ResponseEntity.status(307)
+                    .header("X-Etcd-Leader", raftNode.getLeaderId())
+                    .body(ApiResponse.error(cause.getMessage()));
+            }
+            return ResponseEntity.status(500).body(ApiResponse.error(cause.getMessage()));
+        } catch (TimeoutException e) {
+            return ResponseEntity.status(503).body(ApiResponse.error("propose timeout"));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return ResponseEntity.status(503).body(ApiResponse.error("interrupted"));
+        }
+        // propose 成功后查询本地 TTL（最终一致性读）
         LeaseInfo info = kvStore.getLeaseManager().get(req.getLeaseId());
         if (info == null) {
             return ResponseEntity.ok(ApiResponse.error("lease not found"));

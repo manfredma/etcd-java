@@ -282,7 +282,11 @@ public class RaftNode {
         for (long m : matchIndex.values()) matches.add(m);
         Collections.sort(matches);
         long newCommit = matches.get(matches.size() - quorumSize());
-        // 只提交当前 term 的日志（Raft 安全性要求）
+        // Raft 论文 §5.4.2（Figure 8）安全性要求：
+        // Leader 只能通过"计算当前 term 的日志被多数派复制"来提交日志。
+        // 不能直接提交旧 term 的日志，即使它们已被多数派复制。
+        // 原因：旧 term 的日志可能被后续 Leader 用同 index 的新 term 日志覆盖，
+        // 如果提前提交会导致状态机安全性违反（同一 index 在不同节点 apply 不同命令）。
         if (newCommit > commitIndex
                 && newCommit <= raftLog.getLastIndex()
                 && raftLog.getTerm(newCommit) == currentTerm) {
@@ -406,7 +410,19 @@ public class RaftNode {
         }
     }
 
-    /** Leader 接收客户端写请求，追加到日志，返回 CompletableFuture<Long>（提交的 log index） */
+    /**
+     * 提交一条命令到 Raft 日志，返回 Future，在命令被多数派提交（commit）并 apply 到状态机后完成。
+     *
+     * <p>线性一致性语义：Future.get() 成功返回后，该命令已经被应用到本节点的状态机，
+     * 后续的读操作一定能读到这次写入的结果（在同一节点上）。
+     *
+     * <p>注意：本实现不支持 Leader 将读请求转发给 Follower 后的线性一致性读（ReadIndex 机制）。
+     * 直接读 Follower 的本地状态可能返回过期数据（stale read）。
+     *
+     * @param command 序列化后的命令（KVCommand JSON 字节数组）
+     * @return 命令被 commit 并 apply 后 complete 的 Future，包含日志 index；
+     *         非 Leader 时 completeExceptionally(RaftException)
+     */
     public CompletableFuture<Long> propose(byte[] command) {
         CompletableFuture<Long> future = new CompletableFuture<>();
         scheduler.execute(() -> {
