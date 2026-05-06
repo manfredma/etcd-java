@@ -21,7 +21,13 @@ public class KVStore implements StateMachine {
         this.leaseManager = new LeaseManager(this::onLeaseKeyExpired);
         this.txnProcessor = new TxnProcessor(mvccStore);
         this.mapper = new ObjectMapper();
+        // leaseManager 由 Spring @Bean(initMethod="start") 负责启动，
+        // 此处仅保留以兼容非 Spring 使用场景（单元测试）
         leaseManager.start();
+    }
+
+    public void stop() {
+        leaseManager.stop();
     }
 
     @Override
@@ -67,7 +73,7 @@ public class KVStore implements StateMachine {
         if (deleted != null) {
             WatchEvent event = new WatchEvent(WatchEventType.DELETE,
                 new KeyValue(key, null, deleted.getRevision(),
-                    deleted.getCreateRevision(), deleted.getModRevision(), null),
+                    deleted.getCreateRevision(), deleted.getModRevision(), null, 0L),
                 prev);
             watchManager.notify(key, event);
         }

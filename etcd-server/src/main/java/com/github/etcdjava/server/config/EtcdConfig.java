@@ -11,7 +11,7 @@ import java.io.IOException;
 @Configuration
 public class EtcdConfig {
 
-    @Bean
+    @Bean(destroyMethod = "stop")
     public KVStore kvStore() {
         return new KVStore();
     }
