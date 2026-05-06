@@ -250,6 +250,8 @@ public class RaftNode {
     private void startElection() {
         // 状态转换：FOLLOWER/CANDIDATE → CANDIDATE
         state = RaftState.CANDIDATE;
+        // currentTerm++ 虽然是非原子操作，但所有状态变更都在单一 raft-event-loop 线程中执行，
+        // 不存在并发修改，SpotBugs VO_VOLATILE_INCREMENT 警告可忽略。
         currentTerm++;            // term 自增：每轮选举使用新 term
         votedFor = config.getNodeId();  // 自投一票：Candidate 总是先投给自己
         persistHardState();       // 必须在响应 RPC 之前持久化，防止重启后重复投票
@@ -380,9 +382,13 @@ public class RaftNode {
      * 同时携带待复制的日志条目（若有），提高日志复制的及时性。
      */
     private void sendHeartbeats() {
-        if (state != RaftState.LEADER) return;
+        if (state != RaftState.LEADER) {
+            return;
+        }
         for (String peerId : config.getPeers().keySet()) {
-            if (peerId.equals(config.getNodeId())) continue;
+            if (peerId.equals(config.getNodeId())) {
+                continue;
+            }
             sendAppendEntries(peerId);
         }
     }
@@ -488,7 +494,9 @@ public class RaftNode {
             try { return rpc.installSnapshot(peerId, req); }
             catch (Exception e) { return new InstallSnapshotResponse(0); }
         }).thenAccept(resp -> scheduler.execute(() -> {
-            if (state != RaftState.LEADER || currentTerm != termAtSend) return;
+            if (state != RaftState.LEADER || currentTerm != termAtSend) {
+                return;
+            }
             if (resp.getTerm() > currentTerm) {
                 becomeFollower(resp.getTerm());
                 return;

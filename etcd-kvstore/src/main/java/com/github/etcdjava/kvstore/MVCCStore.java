@@ -128,9 +128,13 @@ public class MVCCStore {
      */
     public synchronized KeyValue delete(String key) {
         List<VersionedValue> versions = store.get(key);
-        if (versions == null || versions.isEmpty()) return null;
+        if (versions == null || versions.isEmpty()) {
+            return null;
+        }
         VersionedValue latest = versions.get(versions.size() - 1);
-        if (latest.isDeleted()) return null;  // 已经是逻辑删除状态，幂等返回
+        if (latest.isDeleted()) {
+            return null;  // 已经是逻辑删除状态，幂等返回
+        }
         currentRevision++;  // 递增 revision，删除操作也产生新版本
         // 追加 tombstone：isDeleted=true，value=null
         versions.add(new VersionedValue(currentRevision, null, true));
@@ -152,9 +156,13 @@ public class MVCCStore {
      */
     public synchronized KeyValue get(String key) {
         List<VersionedValue> versions = store.get(key);
-        if (versions == null || versions.isEmpty()) return null;
+        if (versions == null || versions.isEmpty()) {
+            return null;
+        }
         VersionedValue latest = versions.get(versions.size() - 1);
-        if (latest.isDeleted()) return null;  // tombstone：key 已被逻辑删除
+        if (latest.isDeleted()) {
+            return null;  // tombstone：key 已被逻辑删除
+        }
         return buildKeyValue(key, versions, keyLeaseMap.get(key));
     }
 

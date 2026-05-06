@@ -32,10 +32,9 @@ public class ClusterController {
             m.put("commitIndex", raftNode.getCommitIndex());
             members.add(m);
         }
-        ApiResponse resp = new ApiResponse();
-        resp.setHeader(new ResponseHeader("etcd-java-cluster", raftNode.getNodeId(),
+        ApiResponse resp = ApiResponse.ok(new ResponseHeader("etcd-java-cluster", raftNode.getNodeId(),
             kvStore.getCurrentRevision(), raftNode.getCurrentTerm()));
-        resp.setError(null);
+        resp.setMembers(members);
         return resp;
     }
 }

@@ -4,7 +4,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.etcdjava.kvstore.*;
 import com.github.etcdjava.raft.RaftException;
 import com.github.etcdjava.raft.RaftNode;
-import com.github.etcdjava.raft.RaftState;
 import com.github.etcdjava.server.dto.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
@@ -44,7 +43,7 @@ public class LeaseController {
             return ResponseEntity.status(503).body(ApiResponse.error("interrupted"));
         }
         ApiResponse resp = ApiResponse.ok(buildHeader());
-        resp.setLeaseId(Long.parseLong(leaseId, 16));
+        resp.setLeaseId(Long.parseUnsignedLong(leaseId, 16));
         resp.setTtl(req.getTtl());
         return ResponseEntity.ok(resp);
     }

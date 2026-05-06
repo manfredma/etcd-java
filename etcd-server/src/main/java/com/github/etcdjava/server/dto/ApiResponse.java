@@ -3,6 +3,7 @@ package com.github.etcdjava.server.dto;
 import com.github.etcdjava.kvstore.KeyValue;
 import com.github.etcdjava.kvstore.WatchEvent;
 import java.util.List;
+import java.util.Map;
 
 public class ApiResponse {
     private ResponseHeader header;
@@ -12,8 +13,7 @@ public class ApiResponse {
     private boolean succeeded;  // txn 结果
     private long leaseId;
     private long ttl;
-
-    public ApiResponse() {}
+    private List<Map<String, Object>> members;  // cluster members 列表
 
     public static ApiResponse ok(ResponseHeader header) {
         ApiResponse r = new ApiResponse();
@@ -41,4 +41,6 @@ public class ApiResponse {
     public void setLeaseId(long leaseId) { this.leaseId = leaseId; }
     public long getTtl() { return ttl; }
     public void setTtl(long ttl) { this.ttl = ttl; }
+    public List<Map<String, Object>> getMembers() { return members; }
+    public void setMembers(List<Map<String, Object>> members) { this.members = members; }
 }

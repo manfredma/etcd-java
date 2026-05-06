@@ -95,7 +95,9 @@ public class TxnProcessor {
      * @return 所有条件均满足时返回 true，任一条件不满足时返回 false
      */
     private boolean evaluateCompares(List<TxnCompare> compares) {
-        if (compares == null || compares.isEmpty()) return true;
+        if (compares == null || compares.isEmpty()) {
+            return true;
+        }
         for (TxnCompare c : compares) {
             if (!evaluate(c)) return false;  // 短路求值：遇到不满足的条件立即返回
         }

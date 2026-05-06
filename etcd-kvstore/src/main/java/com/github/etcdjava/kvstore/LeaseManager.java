@@ -110,7 +110,9 @@ public class LeaseManager {
      * <p>应在节点停止时调用，避免 JVM 无法退出。
      */
     public void stop() {
-        if (scheduler != null) scheduler.shutdownNow();
+        if (scheduler != null) {
+            scheduler.shutdownNow();
+        }
     }
 
     /**
@@ -137,7 +139,9 @@ public class LeaseManager {
      */
     public void attachKey(String leaseId, String key) {
         LeaseInfo info = leases.get(leaseId);
-        if (info != null) info.getKeys().add(key);
+        if (info != null) {
+            info.getKeys().add(key);
+        }
     }
 
     /**
@@ -151,7 +155,9 @@ public class LeaseManager {
      */
     public void detachKey(String leaseId, String key) {
         LeaseInfo info = leases.get(leaseId);
-        if (info != null) info.getKeys().remove(key);
+        if (info != null) {
+            info.getKeys().remove(key);
+        }
     }
 
     /**
@@ -165,7 +171,9 @@ public class LeaseManager {
      */
     public List<String> revoke(String leaseId) {
         LeaseInfo info = leases.remove(leaseId);
-        if (info == null) return Collections.emptyList();
+        if (info == null) {
+            return Collections.emptyList();
+        }
         return new ArrayList<>(info.getKeys());
     }
 
