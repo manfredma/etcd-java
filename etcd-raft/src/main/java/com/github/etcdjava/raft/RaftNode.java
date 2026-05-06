@@ -729,7 +729,9 @@ public class RaftNode {
                 // 将快照应用到状态机（完整替换当前状态）
                 stateMachine.applySnapshot(req.getData());
                 // 更新 commitIndex 和 applied 到快照边界
+                // 必须同时更新 raftLog.committed，否则 nextEntriesToApply() 会用旧值计算
                 commitIndex = req.getLastIncludedIndex();
+                raftLog.setCommitted(req.getLastIncludedIndex());
                 raftLog.advanceApplied(req.getLastIncludedIndex());
                 persistHardState();
                 return new InstallSnapshotResponse(currentTerm);

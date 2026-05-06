@@ -41,6 +41,11 @@ public class EtcdConfig {
     @Bean(initMethod = "start", destroyMethod = "stop")
     public RaftNode raftNode(RaftConfig config, FileStorage storage,
                              HttpRaftRPC rpc, KVStore kvStore) {
-        return new RaftNode(config, storage, rpc, kvStore);
+        RaftNode node = new RaftNode(config, storage, rpc, kvStore);
+        // 将 Leader 判断注入 LeaseManager：只有 Leader 节点才触发租约过期删除，
+        // 防止多个节点同时独立删除 key，减少重复 Watch 事件
+        kvStore.getLeaseManager().setIsLeader(
+            () -> node.getState() == RaftState.LEADER);
+        return node;
     }
 }

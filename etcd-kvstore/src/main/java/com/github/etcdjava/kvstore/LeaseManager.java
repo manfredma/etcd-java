@@ -53,6 +53,16 @@ public class LeaseManager {
      * 参数为过期的 key 字符串。
      */
     private final Consumer<String> onKeyExpired;  // 回调：通知 MVCCStore 删除 key
+
+    /**
+     * Leader 判断回调：只有 Leader 节点才应触发租约过期删除，保证多节点一致性。
+     * 返回 true 表示本节点是 Leader，可以执行过期检查；返回 false 则跳过本轮检查。
+     *
+     * <p>真实 etcd 的做法：Leader 检测到租约过期后，通过 Raft propose 一条 LEASE_REVOKE
+     * 命令，所有节点通过 apply 日志来统一删除。本实现简化为 Leader 直接触发本地删除。
+     */
+    private java.util.function.BooleanSupplier isLeader = () -> true;
+
     /** lease-checker 后台线程的调度器 */
     private ScheduledExecutorService scheduler;
 
@@ -63,6 +73,18 @@ public class LeaseManager {
      */
     public LeaseManager(Consumer<String> onKeyExpired) {
         this.onKeyExpired = onKeyExpired;
+    }
+
+    /**
+     * 设置 Leader 判断回调，由外部（KVStore/EtcdConfig）注入 RaftNode 的状态查询。
+     *
+     * <p>只有 Leader 应该触发租约过期删除，防止多个节点同时删除 key 导致 Watch
+     * 事件重复触发（虽然最终一致，但会产生重复事件）。
+     *
+     * @param isLeader 返回 true 表示本节点当前是 Leader
+     */
+    public void setIsLeader(java.util.function.BooleanSupplier isLeader) {
+        this.isLeader = isLeader;
     }
 
     /**
@@ -187,6 +209,11 @@ public class LeaseManager {
      * 在生产级实现中，应通过 Raft propose 传播过期事件，保证多节点一致性。
      */
     private void checkExpiredLeases() {
+        // 只有 Leader 节点才触发租约过期删除，防止 Follower 与 Leader 同时删除造成重复事件
+        // 注意：本实现仍是直接删除而非通过 Raft propose，多节点场景下仍有一致性差距
+        if (!isLeader.getAsBoolean()) {
+            return;
+        }
         List<String> expiredIds = new ArrayList<>();
         // 第一步：收集所有过期的 leaseId（不在 ConcurrentHashMap 迭代时修改）
         for (Map.Entry<String, LeaseInfo> entry : leases.entrySet()) {
