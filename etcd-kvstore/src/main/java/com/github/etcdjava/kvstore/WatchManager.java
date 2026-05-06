@@ -2,6 +2,7 @@ package com.github.etcdjava.kvstore;
 
 import java.util.*;
 import java.util.function.Consumer;
+import java.util.Iterator;
 
 public class WatchManager {
 
@@ -43,15 +44,21 @@ public class WatchManager {
 
     /** 当 key 发生变更时调用，通知所有匹配的 Watcher */
     public void notify(String key, WatchEvent event) {
-        List<Watcher> toRemove = new ArrayList<>();
+        List<Watcher> toFire = new ArrayList<>();
+        // 仅在 synchronized 块内做集合操作，不调用 callback，避免持锁时 callback 再次进入 watch() 导致死锁
         synchronized (watchers) {
-            for (Watcher w : watchers) {
+            Iterator<Watcher> it = watchers.iterator();
+            while (it.hasNext()) {
+                Watcher w = it.next();
                 if (w.matches(key) && event.getKv().getRevision() > w.sinceRevision) {
-                    w.callback.accept(Collections.singletonList(event));
-                    toRemove.add(w);  // 触发一次后移除（Long Polling 模式：一次请求一次响应）
+                    toFire.add(w);
+                    it.remove();  // 触发一次后移除（Long Polling 模式：一次请求一次响应）
                 }
             }
-            watchers.removeAll(toRemove);
+        }
+        // 锁外调用 callback，避免死锁
+        for (Watcher w : toFire) {
+            w.callback.accept(Collections.singletonList(event));
         }
     }
 

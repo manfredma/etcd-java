@@ -48,6 +48,13 @@ public class KVCommand {
         return c;
     }
 
+    public static KVCommand leaseKeepAlive(String leaseId) {
+        KVCommand c = new KVCommand();
+        c.type = CommandType.LEASE_KEEPALIVE;
+        c.leaseId = leaseId;
+        return c;
+    }
+
     public CommandType getType() { return type; }
     public void setType(CommandType type) { this.type = type; }
     public String getKey() { return key; }

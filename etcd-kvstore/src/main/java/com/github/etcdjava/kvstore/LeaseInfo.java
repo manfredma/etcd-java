@@ -1,13 +1,13 @@
 package com.github.etcdjava.kvstore;
 
-import java.util.HashSet;
 import java.util.Set;
+import java.util.concurrent.CopyOnWriteArraySet;
 
 public class LeaseInfo {
     private String leaseId;
     private long ttlSeconds;
     private long expireTimeMs;  // System.currentTimeMillis() + ttl * 1000
-    private Set<String> keys = new HashSet<>();  // 绑定的 Key 集合
+    private Set<String> keys = new CopyOnWriteArraySet<>();  // 线程安全：Raft 线程写，lease-checker 线程读
 
     public LeaseInfo() {}
 

@@ -104,6 +104,11 @@ public class MVCCStore {
 
     public synchronized long getCurrentRevision() { return currentRevision; }
 
+    /** 供快照恢复时直接设置 revision，避免 Watch sinceRevision 失效 */
+    public synchronized void setCurrentRevision(long revision) {
+        this.currentRevision = revision;
+    }
+
     /** 清空所有状态，用于 applySnapshot 前的重置 */
     public synchronized void reset() {
         store.clear();

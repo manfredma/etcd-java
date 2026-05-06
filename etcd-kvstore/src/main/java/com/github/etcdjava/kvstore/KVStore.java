@@ -51,6 +51,9 @@ public class KVStore implements StateMachine {
                     List<String> revokedKeys = leaseManager.revoke(cmd.getLeaseId());
                     for (String key : revokedKeys) applyDelete(key);
                     break;
+                case LEASE_KEEPALIVE:
+                    leaseManager.keepAlive(cmd.getLeaseId());
+                    break;
             }
         } catch (IOException e) {
             throw new RuntimeException("Failed to apply log entry", e);
@@ -105,6 +108,14 @@ public class KVStore implements StateMachine {
             if (kvs != null) {
                 for (Map.Entry<String, String> e : kvs.entrySet()) {
                     mvccStore.put(e.getKey(), e.getValue(), null);
+                }
+            }
+            // 恢复快照时的真实 revision，避免 Watch sinceRevision 失效
+            Object rev = state.get("revision");
+            if (rev instanceof Number) {
+                long snapshotRevision = ((Number) rev).longValue();
+                if (snapshotRevision > mvccStore.getCurrentRevision()) {
+                    mvccStore.setCurrentRevision(snapshotRevision);
                 }
             }
         } catch (IOException e) {
