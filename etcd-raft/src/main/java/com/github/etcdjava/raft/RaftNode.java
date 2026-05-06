@@ -131,8 +131,9 @@ public class RaftNode {
         resetElectionTimer();
     }
 
+    // config.getPeers() 包含本节点自身，所以总节点数 = peers.size()
     private int quorumSize() {
-        return (config.getPeers().size() + 1) / 2 + 1;
+        return config.getPeers().size() / 2 + 1;
     }
 
     private void becomeFollower(long term) {
@@ -232,6 +233,28 @@ public class RaftNode {
             stateMachine.apply(entry);
             raftLog.advanceApplied(entry.getIndex());
         }
+        // 检查是否需要触发快照
+        maybeSnapshot();
+    }
+
+    private void maybeSnapshot() {
+        long appliedIndex = raftLog.getApplied();
+        Snapshot currentSnap = storage.loadSnapshot();
+        long snapshotIndex = currentSnap.isEmpty() ? 0L
+            : currentSnap.getMeta().getLastIncludedIndex();
+        if (config.getSnapshotThreshold() > 0
+                && appliedIndex - snapshotIndex >= config.getSnapshotThreshold()) {
+            triggerSnapshot(appliedIndex);
+        }
+    }
+
+    private void triggerSnapshot(long appliedIndex) {
+        byte[] snapshotData = stateMachine.takeSnapshot();
+        long appliedTerm = raftLog.getTerm(appliedIndex);
+        SnapshotMeta meta = new SnapshotMeta(appliedIndex, appliedTerm);
+        Snapshot snapshot = new Snapshot(meta, snapshotData);
+        // saveSnapshot 内部会截断快照之前的 WAL 日志
+        storage.saveSnapshot(snapshot);
     }
 
     /** Follower/Candidate 处理 VoteRequest */
@@ -312,11 +335,14 @@ public class RaftNode {
         }
     }
 
-    /** Leader 接收客户端写请求，追加到日志 */
-    public void propose(byte[] command) {
+    /** Leader 接收客户端写请求，追加到日志，返回 CompletableFuture<Long>（提交的 log index） */
+    public CompletableFuture<Long> propose(byte[] command) {
+        CompletableFuture<Long> future = new CompletableFuture<>();
         scheduler.execute(() -> {
             if (state != RaftState.LEADER) {
-                throw new RaftException("Not leader, current leader: " + leaderId);
+                future.completeExceptionally(
+                    new RaftException("Not leader, current leader: " + leaderId));
+                return;
             }
             long index = raftLog.getLastIndex() + 1;
             LogEntry entry = new LogEntry(index, currentTerm, EntryType.NORMAL, command);
@@ -327,7 +353,9 @@ public class RaftNode {
                     sendAppendEntries(peerId);
                 }
             }
+            future.complete(index);
         });
+        return future;
     }
 
     // Getters for HTTP layer
