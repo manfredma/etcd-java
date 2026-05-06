@@ -6,13 +6,15 @@ import java.util.function.Consumer;
 public class WatchManager {
 
     private static class Watcher {
+        final String id;           // 唯一 watchId（UUID）
         final String key;          // 精确 key 或前缀
         final boolean isPrefix;
         final long sinceRevision;
         final Consumer<List<WatchEvent>> callback;
 
-        Watcher(String key, boolean isPrefix, long sinceRevision,
+        Watcher(String id, String key, boolean isPrefix, long sinceRevision,
                 Consumer<List<WatchEvent>> callback) {
+            this.id = id;
             this.key = key;
             this.isPrefix = isPrefix;
             this.sinceRevision = sinceRevision;
@@ -26,13 +28,17 @@ public class WatchManager {
 
     private final List<Watcher> watchers = Collections.synchronizedList(new ArrayList<>());
 
-    public void watch(String key, long sinceRevision, Consumer<List<WatchEvent>> callback) {
-        watchers.add(new Watcher(key, false, sinceRevision, callback));
+    public String watch(String key, long sinceRevision, Consumer<List<WatchEvent>> callback) {
+        String id = UUID.randomUUID().toString();
+        watchers.add(new Watcher(id, key, false, sinceRevision, callback));
+        return id;
     }
 
-    public void watchPrefix(String prefix, long sinceRevision,
-                            Consumer<List<WatchEvent>> callback) {
-        watchers.add(new Watcher(prefix, true, sinceRevision, callback));
+    public String watchPrefix(String prefix, long sinceRevision,
+                              Consumer<List<WatchEvent>> callback) {
+        String id = UUID.randomUUID().toString();
+        watchers.add(new Watcher(id, prefix, true, sinceRevision, callback));
+        return id;
     }
 
     /** 当 key 发生变更时调用，通知所有匹配的 Watcher */
@@ -49,10 +55,10 @@ public class WatchManager {
         }
     }
 
-    /** 移除回调（Long Polling 超时时调用） */
-    public void unwatch(Consumer<List<WatchEvent>> callback) {
+    /** 通过 watchId 注销 Watcher（Long Polling 超时时调用） */
+    public void unwatch(String watchId) {
         synchronized (watchers) {
-            watchers.removeIf(w -> w.callback == callback);
+            watchers.removeIf(w -> w.id.equals(watchId));
         }
     }
 }

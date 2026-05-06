@@ -46,7 +46,7 @@ public class TxnProcessor {
                 return compare(actual, c.getVersion(), c.getOp());
             }
             case VERSION: {
-                long actual = kv != null ? kv.getModRevision() : 0;
+                long actual = kv != null ? kv.getVersion() : 0;
                 return compare(actual, c.getVersion(), c.getOp());
             }
             default: return false;

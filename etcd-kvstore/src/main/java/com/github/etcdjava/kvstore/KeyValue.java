@@ -7,6 +7,7 @@ public class KeyValue {
     private long createRevision;
     private long modRevision;
     private String leaseId;
+    private long version;  // key 从创建以来被修改的次数（etcd 语义，从 1 开始）
 
     public KeyValue() {}
 
@@ -18,6 +19,18 @@ public class KeyValue {
         this.createRevision = createRevision;
         this.modRevision = modRevision;
         this.leaseId = leaseId;
+        this.version = 0;
+    }
+
+    public KeyValue(String key, String value, long revision, long createRevision,
+                    long modRevision, String leaseId, long version) {
+        this.key = key;
+        this.value = value;
+        this.revision = revision;
+        this.createRevision = createRevision;
+        this.modRevision = modRevision;
+        this.leaseId = leaseId;
+        this.version = version;
     }
 
     public String getKey() { return key; }
@@ -32,4 +45,6 @@ public class KeyValue {
     public void setModRevision(long modRevision) { this.modRevision = modRevision; }
     public String getLeaseId() { return leaseId; }
     public void setLeaseId(String leaseId) { this.leaseId = leaseId; }
+    public long getVersion() { return version; }
+    public void setVersion(long version) { this.version = version; }
 }

@@ -36,15 +36,16 @@ public class WatchController {
             result.setResult(resp);
         };
 
+        final String watchId;
         if (prefix) {
-            kvStore.getWatchManager().watchPrefix(key, revision, callback);
+            watchId = kvStore.getWatchManager().watchPrefix(key, revision, callback);
         } else {
-            kvStore.getWatchManager().watch(key, revision, callback);
+            watchId = kvStore.getWatchManager().watch(key, revision, callback);
         }
 
         // 超时时返回空事件列表
         result.onTimeout(() -> {
-            kvStore.getWatchManager().unwatch(callback);
+            kvStore.getWatchManager().unwatch(watchId);
             ApiResponse resp = new ApiResponse();
             resp.setHeader(new ResponseHeader("etcd-java-cluster", raftNode.getNodeId(),
                 kvStore.getCurrentRevision(), raftNode.getCurrentTerm()));

@@ -94,6 +94,7 @@ public class KVStore implements StateMachine {
     public void applySnapshot(byte[] snapshotData) {
         try {
             Map<String, Object> state = mapper.readValue(snapshotData, Map.class);
+            mvccStore.reset();  // 先清空旧状态，避免已删除的 key 残留
             Map<String, String> kvs = (Map<String, String>) state.get("kvs");
             if (kvs != null) {
                 for (Map.Entry<String, String> e : kvs.entrySet()) {

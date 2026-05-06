@@ -57,12 +57,16 @@ public class LeaseManager {
     }
 
     private void checkExpiredLeases() {
+        List<String> expiredIds = new ArrayList<>();
         for (Map.Entry<String, LeaseInfo> entry : leases.entrySet()) {
             if (entry.getValue().isExpired()) {
-                List<String> keys = revoke(entry.getKey());
-                for (String key : keys) {
-                    onKeyExpired.accept(key);
-                }
+                expiredIds.add(entry.getKey());
+            }
+        }
+        for (String leaseId : expiredIds) {
+            List<String> keys = revoke(leaseId);
+            for (String key : keys) {
+                onKeyExpired.accept(key);
             }
         }
     }
