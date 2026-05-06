@@ -16,12 +16,12 @@ public class EtcdConfig {
         return new KVStore();
     }
 
-    @Bean
+    @Bean(destroyMethod = "close")
     public FileStorage fileStorage(EtcdProperties props) throws IOException {
         return new FileStorage(props.getDataDir() + "/" + props.getNodeId());
     }
 
-    @Bean
+    @Bean(destroyMethod = "close")
     public HttpRaftRPC raftRPC(EtcdProperties props) {
         return new HttpRaftRPC(props.parsePeers());
     }

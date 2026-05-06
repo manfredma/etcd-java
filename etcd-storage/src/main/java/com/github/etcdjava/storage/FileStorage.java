@@ -124,12 +124,19 @@ public class FileStorage implements Storage {
                 }
             }
         }
+        // 按 index 去重，保留最后一条（处理崩溃导致的重复写入）
+        Map<Long, LogEntry> deduped = new LinkedHashMap<>();
+        for (LogEntry e : logCache) {
+            deduped.put(e.getIndex(), e);
+        }
+        logCache.clear();
+        logCache.addAll(deduped.values());
         // 保证 logCache 按 index 排序
         logCache.sort(Comparator.comparingLong(LogEntry::getIndex));
     }
 
     @Override
-    public void appendEntries(List<LogEntry> entries) {
+    public synchronized void appendEntries(List<LogEntry> entries) {
         for (LogEntry entry : entries) {
             logCache.add(entry);
             writeWalRecord(WalRecord.ofEntry(entry));
@@ -137,7 +144,7 @@ public class FileStorage implements Storage {
     }
 
     @Override
-    public List<LogEntry> getEntries(long fromIndex, long toIndex) {
+    public synchronized List<LogEntry> getEntries(long fromIndex, long toIndex) {
         List<LogEntry> result = new ArrayList<>();
         for (LogEntry entry : logCache) {
             if (entry.getIndex() >= fromIndex && entry.getIndex() < toIndex) {
@@ -148,7 +155,7 @@ public class FileStorage implements Storage {
     }
 
     @Override
-    public long getLastIndex() {
+    public synchronized long getLastIndex() {
         if (!logCache.isEmpty()) {
             return logCache.get(logCache.size() - 1).getIndex();
         }
@@ -156,7 +163,7 @@ public class FileStorage implements Storage {
     }
 
     @Override
-    public long getTerm(long index) {
+    public synchronized long getTerm(long index) {
         if (index == currentSnapshot.getMeta().getLastIncludedIndex()) {
             return currentSnapshot.getMeta().getLastIncludedTerm();
         }
@@ -169,18 +176,18 @@ public class FileStorage implements Storage {
     }
 
     @Override
-    public void saveHardState(HardState state) {
+    public synchronized void saveHardState(HardState state) {
         this.hardState = state;
         writeWalRecord(WalRecord.ofState(state));
     }
 
     @Override
-    public HardState loadHardState() {
+    public synchronized HardState loadHardState() {
         return hardState;
     }
 
     @Override
-    public void saveSnapshot(Snapshot snapshot) {
+    public synchronized void saveSnapshot(Snapshot snapshot) {
         try {
             Path snapshotDir = dataDir.resolve(SNAPSHOT_DIR);
             Path metaTmp = snapshotDir.resolve(SNAPSHOT_META_FILE + ".tmp");
@@ -220,7 +227,7 @@ public class FileStorage implements Storage {
     }
 
     @Override
-    public Snapshot loadSnapshot() {
+    public synchronized Snapshot loadSnapshot() {
         return currentSnapshot;
     }
 
@@ -254,7 +261,7 @@ public class FileStorage implements Storage {
     }
 
     @Override
-    public void truncateFrom(long index) {
+    public synchronized void truncateFrom(long index) {
         logCache.removeIf(e -> e.getIndex() >= index);
         // 重写 WAL
         try {
@@ -264,7 +271,7 @@ public class FileStorage implements Storage {
         }
     }
 
-    public void close() throws IOException {
+    public synchronized void close() throws IOException {
         if (walOutput != null) {
             walOutput.close();
         }
