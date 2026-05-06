@@ -39,6 +39,11 @@ public class HttpRaftRPC implements RaftRPC {
         return post(peerId, "/raft/snapshot", request, InstallSnapshotResponse.class);
     }
 
+    public void close() {
+        client.dispatcher().executorService().shutdown();
+        client.connectionPool().evictAll();
+    }
+
     private <T> T post(String peerId, String path, Object body, Class<T> responseType) {
         String baseUrl = peers.get(peerId);
         if (baseUrl == null) {

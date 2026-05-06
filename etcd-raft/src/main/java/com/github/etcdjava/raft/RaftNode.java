@@ -28,6 +28,10 @@ public class RaftNode {
     private Map<String, Long> nextIndex;   // follower → 下一个要发送的 index
     private Map<String, Long> matchIndex;  // follower → 已确认的最高 index
 
+    // propose 等待 commit 的 pending futures
+    private final ConcurrentHashMap<Long, CompletableFuture<Long>> pendingProposals =
+        new ConcurrentHashMap<>();
+
     // 单一事件循环线程
     private final ScheduledExecutorService scheduler =
         Executors.newSingleThreadScheduledExecutor(r -> {
@@ -65,6 +69,8 @@ public class RaftNode {
             stateMachine.applySnapshot(snap.getData());
             raftLog.advanceApplied(snap.getMeta().getLastIncludedIndex());
         }
+        // 重放快照之后到 commitIndex 的已提交日志
+        applyCommittedEntries();
         resetElectionTimer();
     }
 
@@ -93,7 +99,19 @@ public class RaftNode {
     }
 
     public void stop() {
-        scheduler.shutdownNow();
+        // 取消所有未完成的 pending proposals
+        pendingProposals.values().forEach(f ->
+            f.completeExceptionally(new RaftException("node stopped")));
+        pendingProposals.clear();
+        scheduler.shutdown();
+        try {
+            if (!scheduler.awaitTermination(2, TimeUnit.SECONDS)) {
+                scheduler.shutdownNow();
+            }
+        } catch (InterruptedException e) {
+            scheduler.shutdownNow();
+            Thread.currentThread().interrupt();
+        }
     }
 
     private void startElection() {
@@ -126,6 +144,12 @@ public class RaftNode {
                     becomeLeader();
                 }
             }));
+        }
+
+        // 单节点集群：自投一票已满足 quorum，直接成为 leader
+        if (grantedVotes.get() >= quorum) {
+            becomeLeader();
+            return;
         }
 
         resetElectionTimer();
@@ -178,7 +202,23 @@ public class RaftNode {
     private void sendAppendEntries(String peerId) {
         long next = nextIndex.getOrDefault(peerId, raftLog.getLastIndex() + 1);
         long prevLogIndex = next - 1;
-        long prevLogTerm = prevLogIndex > 0 ? raftLog.getTerm(prevLogIndex) : 0;
+
+        // 如果 prevLogIndex 已被快照截断，发送快照
+        Snapshot currentSnapshot = storage.loadSnapshot();
+        if (prevLogIndex < currentSnapshot.getMeta().getLastIncludedIndex()) {
+            sendInstallSnapshot(peerId, currentSnapshot);
+            return;
+        }
+
+        long prevLogTerm;
+        try {
+            prevLogTerm = prevLogIndex > 0 ? raftLog.getTerm(prevLogIndex) : 0;
+        } catch (Exception e) {
+            // prevLogIndex 对应条目不可达，发送快照
+            sendInstallSnapshot(peerId, currentSnapshot);
+            return;
+        }
+
         List<LogEntry> entries = raftLog.getEntries(next, raftLog.getLastIndex() + 1);
 
         AppendEntriesRequest req = new AppendEntriesRequest();
@@ -210,6 +250,31 @@ public class RaftNode {
         }));
     }
 
+    private void sendInstallSnapshot(String peerId, Snapshot snapshot) {
+        InstallSnapshotRequest req = new InstallSnapshotRequest();
+        req.setTerm(currentTerm);
+        req.setLeaderId(config.getNodeId());
+        req.setLastIncludedIndex(snapshot.getMeta().getLastIncludedIndex());
+        req.setLastIncludedTerm(snapshot.getMeta().getLastIncludedTerm());
+        req.setData(snapshot.getData());
+
+        long termAtSend = currentTerm;
+        CompletableFuture.supplyAsync(() -> {
+            try { return rpc.installSnapshot(peerId, req); }
+            catch (Exception e) { return new InstallSnapshotResponse(0); }
+        }).thenAccept(resp -> scheduler.execute(() -> {
+            if (state != RaftState.LEADER || currentTerm != termAtSend) return;
+            if (resp.getTerm() > currentTerm) {
+                becomeFollower(resp.getTerm());
+                return;
+            }
+            // 快照发送成功，更新 nextIndex 和 matchIndex
+            long snapIndex = snapshot.getMeta().getLastIncludedIndex();
+            nextIndex.put(peerId, snapIndex + 1);
+            matchIndex.put(peerId, snapIndex);
+        }));
+    }
+
     private void advanceCommitIndex() {
         // 找到多数派都已复制的最大 index
         List<Long> matches = new ArrayList<>();
@@ -229,9 +294,15 @@ public class RaftNode {
     }
 
     private void applyCommittedEntries() {
-        for (LogEntry entry : raftLog.nextEntriesToApply()) {
+        List<LogEntry> toApply = raftLog.nextEntriesToApply();
+        for (LogEntry entry : toApply) {
             stateMachine.apply(entry);
             raftLog.advanceApplied(entry.getIndex());
+            // commit 后通知等待的 propose future
+            CompletableFuture<Long> pending = pendingProposals.remove(entry.getIndex());
+            if (pending != null) {
+                pending.complete(entry.getIndex());
+            }
         }
         // 检查是否需要触发快照
         maybeSnapshot();
@@ -347,13 +418,17 @@ public class RaftNode {
             long index = raftLog.getLastIndex() + 1;
             LogEntry entry = new LogEntry(index, currentTerm, EntryType.NORMAL, command);
             raftLog.append(Collections.singletonList(entry));
+            pendingProposals.put(index, future);  // 注册等待 commit
             // 立即触发一轮复制（不等心跳）
             for (String peerId : config.getPeers().keySet()) {
                 if (!peerId.equals(config.getNodeId())) {
                     sendAppendEntries(peerId);
                 }
             }
-            future.complete(index);
+            // 单节点集群直接提交
+            if (config.getPeers().size() == 1) {
+                advanceCommitIndex();
+            }
         });
         return future;
     }

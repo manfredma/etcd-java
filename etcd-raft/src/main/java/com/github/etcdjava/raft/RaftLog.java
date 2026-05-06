@@ -21,7 +21,8 @@ public class RaftLog {
     public RaftLog(Storage storage) {
         this.storage = storage;
         this.committed = storage.loadHardState().getCommitIndex();
-        this.applied = this.committed;
+        // applied 从快照位置开始，重启后会重放快照之后到 commitIndex 的所有日志
+        this.applied = storage.loadSnapshot().getMeta().getLastIncludedIndex();
     }
 
     public long getLastIndex() {
