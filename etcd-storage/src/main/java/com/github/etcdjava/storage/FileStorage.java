@@ -58,20 +58,31 @@ public class FileStorage implements Storage {
     private void writeWalRecord(WalRecord record) {
         try {
             byte[] payload = mapper.writeValueAsBytes(record);
-            CRC32 crc32 = new CRC32();
-            crc32.update(payload);
-            long checksum = crc32.getValue();
-
-            ByteBuffer buf = ByteBuffer.allocate(8 + payload.length);
-            buf.putInt(payload.length);
-            buf.putInt((int) checksum);
-            buf.put(payload);
-
-            walOutput.write(buf.array());
-            walOutput.flush();
+            writeRecord(walOutput, payload);
         } catch (IOException e) {
             throw new StorageException("Failed to write WAL record", e);
         }
+    }
+
+    /**
+     * 将一条记录写入指定输出流。格式：[4字节 length][4字节 CRC32(截断为int)][N字节 payload]。
+     * CRC32 原始值为 long，此处有意截断为 int 存储（与读取端对称），使用 & 0xFFFFFFFFL 确保语义明确。
+     */
+    private void writeRecord(OutputStream out, byte[] payload) throws IOException {
+        // CRC32 值截断为 int 存储，读取端也以 int 读取，两端对称，此处用掩码明确语义
+        int checksum = (int) (computeCrc32(payload) & 0xFFFFFFFFL);
+        ByteBuffer buf = ByteBuffer.allocate(8 + payload.length);
+        buf.putInt(payload.length);
+        buf.putInt(checksum);
+        buf.put(payload);
+        out.write(buf.array());
+        out.flush();
+    }
+
+    private long computeCrc32(byte[] data) {
+        CRC32 crc = new CRC32();
+        crc.update(data);
+        return crc.getValue();
     }
 
     private void replayWal() throws IOException {
@@ -82,15 +93,21 @@ public class FileStorage implements Storage {
         long snapshotIndex = currentSnapshot.getMeta().getLastIncludedIndex();
         try (DataInputStream dis = new DataInputStream(
                 new BufferedInputStream(new FileInputStream(walPath.toFile())))) {
-            while (dis.available() > 0) {
-                int length = dis.readInt();
+            // 使用 EOFException 驱动循环，避免 available() 在 BufferedInputStream 下不可靠
+            while (true) {
+                int length;
+                try {
+                    length = dis.readInt();
+                } catch (EOFException eof) {
+                    break;
+                }
                 int expectedCrc = dis.readInt();
                 byte[] payload = new byte[length];
                 dis.readFully(payload);
 
-                CRC32 crc32 = new CRC32();
-                crc32.update(payload);
-                if ((int) crc32.getValue() != expectedCrc) {
+                // CRC32 截断为 int 与写入端对称，使用掩码明确语义
+                int actualCrc = (int) (computeCrc32(payload) & 0xFFFFFFFFL);
+                if (actualCrc != expectedCrc) {
                     // CRC 校验失败：WAL 尾部可能因崩溃损坏，停止回放
                     break;
                 }
@@ -166,12 +183,23 @@ public class FileStorage implements Storage {
     public void saveSnapshot(Snapshot snapshot) {
         try {
             Path snapshotDir = dataDir.resolve(SNAPSHOT_DIR);
-            // 写元数据
+            Path metaTmp = snapshotDir.resolve(SNAPSHOT_META_FILE + ".tmp");
+            Path dataTmp = snapshotDir.resolve(SNAPSHOT_DATA_FILE + ".tmp");
             Path metaPath = snapshotDir.resolve(SNAPSHOT_META_FILE);
-            mapper.writeValue(metaPath.toFile(), snapshot.getMeta());
-            // 写数据
             Path dataPath = snapshotDir.resolve(SNAPSHOT_DATA_FILE);
-            Files.write(dataPath, snapshot.getData());
+
+            // 先写到临时文件，避免崩溃时 meta 存在但 data 缺失
+            mapper.writeValue(metaTmp.toFile(), snapshot.getMeta());
+            Files.write(dataTmp, snapshot.getData());
+
+            // 原子 rename：先 data 后 meta，读取端以 meta 存在作为快照完整性标志
+            Files.move(dataTmp, dataPath,
+                    StandardCopyOption.ATOMIC_MOVE,
+                    StandardCopyOption.REPLACE_EXISTING);
+            Files.move(metaTmp, metaPath,
+                    StandardCopyOption.ATOMIC_MOVE,
+                    StandardCopyOption.REPLACE_EXISTING);
+
             this.currentSnapshot = snapshot;
             // 截断快照之前的 WAL 和内存缓存
             compactLog(snapshot.getMeta().getLastIncludedIndex());
@@ -199,18 +227,30 @@ public class FileStorage implements Storage {
     private void compactLog(long upToIndex) throws IOException {
         // 从内存缓存中移除快照之前的条目
         logCache.removeIf(e -> e.getIndex() <= upToIndex);
-        // 重写 WAL 文件（只保留快照之后的条目和最新的 hardState）
-        Path walPath = dataDir.resolve(WAL_DIR).resolve(WAL_FILE);
+        Path walDir = dataDir.resolve(WAL_DIR);
+        Path walPath = walDir.resolve(WAL_FILE);
+        Path tmpPath = walDir.resolve(WAL_FILE + ".tmp");
+
+        // 先写临时文件，避免崩溃时 WAL 为空
         walOutput.close();
-        Files.deleteIfExists(walPath);
-        walOutput = new BufferedOutputStream(
-            new FileOutputStream(walPath.toFile(), false));
-        // 重新写入当前 hardState
-        writeWalRecord(WalRecord.ofState(hardState));
-        // 重新写入快照之后的所有日志
-        for (LogEntry entry : logCache) {
-            writeWalRecord(WalRecord.ofEntry(entry));
+        try (OutputStream tmp = new BufferedOutputStream(
+                new FileOutputStream(tmpPath.toFile(), false))) {
+            // 写入当前 hardState
+            byte[] statePayload = mapper.writeValueAsBytes(WalRecord.ofState(hardState));
+            writeRecord(tmp, statePayload);
+            // 写入快照之后的所有日志
+            for (LogEntry entry : logCache) {
+                byte[] entryPayload = mapper.writeValueAsBytes(WalRecord.ofEntry(entry));
+                writeRecord(tmp, entryPayload);
+            }
         }
+        // 原子 rename（同一文件系统内保证原子）
+        Files.move(tmpPath, walPath,
+                StandardCopyOption.ATOMIC_MOVE,
+                StandardCopyOption.REPLACE_EXISTING);
+        // 重新打开 WAL 追加写
+        walOutput = new BufferedOutputStream(
+                new FileOutputStream(walPath.toFile(), true));
     }
 
     @Override
